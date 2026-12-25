@@ -13,7 +13,9 @@ return [
                 'arguments' => [
                     'mautic.plugin.advanced_templates.helper.template_processor',
                     'monolog.logger.mautic',                    
-                    'mautic.plugin.advanced_templates.helper.form_submission'
+                    'mautic.plugin.advanced_templates.helper.form_submission',
+                    'mautic.lead.model.lead',
+                    'doctrine.orm.entity_manager'
                 ]
                 ],
             'mautic.plugin.advanced_templates.dwc.subscriber' => [
@@ -21,7 +23,8 @@ return [
                 'arguments' => [
                     'mautic.plugin.advanced_templates.helper.template_processor',
                     'monolog.logger.mautic',
-                    'mautic.plugin.advanced_templates.helper.form_submission'
+                    'mautic.plugin.advanced_templates.helper.form_submission',
+		            'mautic.lead.model.lead'
                 ]
             ],
             'mautic.plugin.advanced_templates.page.subscriber' => [
@@ -30,7 +33,8 @@ return [
                     'mautic.plugin.advanced_templates.helper.template_processor',
                     'monolog.logger.mautic',
                     'mautic.plugin.advanced_templates.helper.form_submission',
-                    'mautic.tracker.contact'
+                    'mautic.tracker.contact',
+                    'mautic.lead.model.lead'
                 ]
             ]                                  
         ],

@@ -10,10 +10,12 @@ Another example: you might want to include dynamic content to your email. Let's 
 
 ### Compatibility
 
+This branch (`v7`) is for Mautic 7 (tested with 7.2.2). `master` holds the Mautic 4 version.
+
 This plugin was tested with:
 
-* Mautic v4.2.2
-* PHP v7.4
+* Mautic v2.14.2
+* PHP v7.1.23
 
 There is a high probability it is compatible with other environments, but we never tested it.
 

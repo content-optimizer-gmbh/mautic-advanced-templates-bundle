@@ -18,6 +18,7 @@ use Mautic\LeadBundle\Tracker\ContactTracker;
 use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\TemplateProcessor;
 use Monolog\Logger;
 use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\FormSubmission;
+use Mautic\LeadBundle\Model\LeadModel;
 
 class PageSubscriber implements EventSubscriberInterface
 {
@@ -47,12 +48,13 @@ class PageSubscriber implements EventSubscriberInterface
      * @param TemplateProcessor $templateProcessor
      * @param Logger $logger
      */
-    public function __construct(TemplateProcessor $templateProcessor, Logger $logger, FormSubmission $formSubmissionHelper, ContactTracker $contactTracker)
+    public function __construct(TemplateProcessor $templateProcessor, Logger $logger, FormSubmission $formSubmissionHelper, ContactTracker $contactTracker, LeadModel $leadModel)
     {
         $this->templateProcessor = $templateProcessor;
         $this->logger = $logger;
         $this->formSubmissionHelper = $formSubmissionHelper;
         $this->contactTracker       = $contactTracker;
+        $this->leadModel = $leadModel;
     }    
 
     /**
@@ -79,26 +81,48 @@ class PageSubscriber implements EventSubscriberInterface
 
     public function onPageDisplay(PageDisplayEvent $event)
     {
-        $content = $event->getContent();
+
+        $leadListIds = [];
+	$leadLists = [];
+	$leadTags = [];
+        
+	$content = $event->getContent();
         if (empty($content)) {
             return;
         }
         
+
         $formData = [];
         $lead = $this->contactTracker->getContact();        
         if($lead)
         {
             $leadCredentials = $lead->getProfileFields();
-            $formData = $this->getFormData($leadCredentials['id']);
+            $formData = isset($leadCredentials["id"]) ? $this->getFormData($leadCredentials["id"]) : [];
+            $leadLists     = $this->leadModel->getLists($lead, true);
+	    $leadTags = array_keys($lead->getTags()->toArray());
         }
+
+        if( is_array($leadLists) )
+        {
+                $leadListIds   = array_keys($leadLists);
+        } else {
+                $leadListIds = [];
+        } 
 
         //we want this variables in the twig engine
         $templateVars = array(
             'lead' => $lead,
-            'form' => $formData
+            'form' => $formData,
+            'tags'       => $leadTags,
+            'segments'   => $leadListIds
         );
 
-        $content = $this->templateProcessor->processTemplate($content, $templateVars);        
+        $content = $this->templateProcessor->processTemplate($content, $templateVars);
+
+        // Landingpage: den vom TemplateProcessor angehängten E-Mail-Tracking-Pixel wieder entfernen.
+        // {tracking_pixel} wird nur in der E-Mail-Versand-Pipeline ersetzt; auf Seiten bleibt er literal
+        // stehen und erzeugt einen 404 auf /%7Btracking_pixel%7D. Seiten-Tracking läuft ohnehin via mtc.js.
+        $content = str_replace('<img height="1" width="1" src="{tracking_pixel}" alt="" />', '', $content);
 
         $event->setContent($content);
     }

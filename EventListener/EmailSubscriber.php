@@ -8,6 +8,9 @@ use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\TemplateProcessor;
 use Monolog\Logger;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\FormSubmission;
+use Mautic\LeadBundle\Model\LeadModel;
+use Mautic\LeadBundle\Entity\Lead;
+use Doctrine\ORM\EntityManagerInterface;
 
 /**
  * Class EmailSubscriber.
@@ -25,16 +28,23 @@ class EmailSubscriber implements EventSubscriberInterface
     protected $logger;
 
     /**
+     * @var EntityManagerInterface
+     */
+    private $entityManager;
+
+    /**
      * EmailSubscriber constructor.
      *
      * @param TemplateProcessor $templateProcessor
      * @param Logger $logger
      */
-    public function __construct(TemplateProcessor $templateProcessor, Logger $logger, FormSubmission $formSubmissionHelper)
+    public function __construct(TemplateProcessor $templateProcessor, Logger $logger, FormSubmission $formSubmissionHelper, LeadModel $leadModel, EntityManagerInterface $entityManager)
     {
         $this->templateProcessor = $templateProcessor;
         $this->logger = $logger;
-        $this->formSubmissionHelper = $formSubmissionHelper;        
+        $this->formSubmissionHelper = $formSubmissionHelper;  
+        $this->leadModel = $leadModel;      
+        $this->entityManager = $entityManager;
     }
 
     /**
@@ -57,6 +67,37 @@ class EmailSubscriber implements EventSubscriberInterface
     private function getFormData($leadId)
     {
         return $this->formSubmissionHelper->getFormData($leadId);
+    }
+
+    /**
+     * Tag names and segment ids of a contact.
+     *
+     * A contact entity loaded only for this lookup is detached again: during a segment
+     * send the entity manager would otherwise keep every recipient (about 60 KB each)
+     * until the process runs out of memory. Contacts that are already managed stay
+     * untouched, because the caller may still change and flush them.
+     *
+     * @return array{0: string[], 1: int[]}
+     */
+    private function getTagsAndSegmentIds(int $leadId): array
+    {
+        $wasManaged = false !== $this->entityManager->getUnitOfWork()->tryGetById($leadId, Lead::class);
+        $leadEntity = current($this->leadModel->getLeadsByIds([$leadId]));
+        if (!$leadEntity) {
+            return [[], []];
+        }
+
+        $segments = $this->leadModel->getLists($leadEntity, true);
+        $result   = [
+            array_keys($leadEntity->getTags()->toArray()),
+            is_array($segments) ? array_keys($segments) : [],
+        ];
+
+        if (!$wasManaged) {
+            $this->entityManager->detach($leadEntity);
+        }
+
+        return $result;
     }
 
     /**
@@ -83,26 +124,39 @@ class EmailSubscriber implements EventSubscriberInterface
             $subject = $event->getSubject();
             $content = $event->getContent();
         }
+        $content = html_entity_decode($content);
 
         $formData = [];
         $lead = $event->getLead();
-        if(is_array($lead)){
+        // Previews and web views without a contact pass a lead array without "id".
+        if(is_array($lead) && !empty($lead['id'])){
             $formData = $this->getFormData($lead['id']);
         }
+
+        
+        [$tags, $leadListIds] = (is_array($lead) && !empty($lead['id']))
+            ? $this->getTagsAndSegmentIds((int) $lead['id'])
+            : [[], []];
 
         //we want this variables in the twig engine
         $templateVars = array(
             'lead' => $lead,
-            'form' => $formData
+            'form' => $formData,
+            'tags'       => $tags,
+            'segments'   => $leadListIds
         );        
        
         $subject = $this->templateProcessor->processTemplate($subject,  $templateVars);
         $event->setSubject($subject);
 
         $content = $this->templateProcessor->processTemplate($content,  $templateVars);
+
         $event->setContent($content, false);
 
         // Always generate Plaintext Version 
-        $event->setPlainText( (new PlainTextHelper($content))->getText() );
+        $plainTextHelper = new PlainTextHelper();
+        $plainTextHelper->setHtml($content);
+	
+        $event->setPlainText( $plainTextHelper->getText() );
     }
 }

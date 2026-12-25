@@ -9,12 +9,18 @@ use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\TemplateProcessor;
 use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\FormSubmission;
 use Monolog\Logger;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Mautic\LeadBundle\Model\LeadModel;
 
 /**
  * Class DynamicContentSubscriber
  */
 class DynamicContentSubscriber implements EventSubscriberInterface
 {
+
+    /**
+     * @var LeadModel
+     */
+    private $leadModel;
 
     /**
      * @var TemplateProcessor $templateProcessor ;
@@ -37,11 +43,12 @@ class DynamicContentSubscriber implements EventSubscriberInterface
      * @param TemplateProcessor $templateProcessor
      * @param Logger $logger
      */
-    public function __construct(TemplateProcessor $templateProcessor, Logger $logger, FormSubmission $formSubmissionHelper)
+    public function __construct(TemplateProcessor $templateProcessor, Logger $logger, FormSubmission $formSubmissionHelper, LeadModel $leadModel)
     {
         $this->templateProcessor = $templateProcessor;
         $this->logger = $logger;
         $this->formSubmissionHelper = $formSubmissionHelper;
+        $this->leadModel = $leadModel;
     }
 
     /**
@@ -82,10 +89,20 @@ class DynamicContentSubscriber implements EventSubscriberInterface
         $leadCredentials = $lead->getProfileFields();
         $formData = $this->getFormData($leadCredentials['id']);
 
+        $leadLists     = $this->leadModel->getLists($lead, true);
+        if( is_array($leadLists) )
+        {
+                $leadListIds   = array_keys($leadLists);
+        } else {
+                $leadListIds = [];
+        } 
+
         //we want this variables in the twig engine
         $templateVars = array(
             'lead' => $leadCredentials,
-            'form' => $formData
+            'form' => $formData,
+            'tags'       => array_keys($lead->getTags()->toArray()),
+            'segments'   => $leadListIds
         );
 
         $content = $this->templateProcessor->processTemplate($content, $templateVars);        

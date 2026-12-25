@@ -22,24 +22,18 @@ class FormSubmission
      */
     public function getFormData($leadId)
     {
-        
-        if(!$leadId)
-        {
-           return array();
-        }        
-        
+        if (empty($leadId)) { return array(); }
         $formData = array();
         $connection = $this->dbal;
 
-        $stmt       =  $connection->executeQuery(
+        $result = $connection->executeQuery(
             "SELECT max(id) as id,form_id from form_submissions fs
              WHERE
                 fs.lead_id = $leadId
                 group by form_id"
         );
-        $stmt->execute();
 
-        $formSubmissions = $stmt->fetchAll();
+        $formSubmissions = $result->fetchAllAssociative();
         if (!$formSubmissions) {
             return array();
         }
@@ -54,12 +48,11 @@ class FormSubmission
             }
     
             // build name for form result table
-            $stmt       =  $connection->executeQuery(
+            $result = $connection->executeQuery(
                 'SELECT f.alias from forms f where f.`id` =' . $formId
             );
-            $stmt->execute();
     
-            $formRecord = $stmt->fetchAll();
+            $formRecord = $result->fetchAllAssociative();
             if (!$formRecord) {
                 continue;
             }
@@ -67,12 +60,11 @@ class FormSubmission
             //try to fetch the form data
             $tableName = 'form_results_' . $formId . '_' . $formRecord[0]['alias'];
     
-            $stmt       =  $connection->executeQuery(
+            $result = $connection->executeQuery(
                 'select * from ' . $tableName . ' where submission_id = ' . $submission['id']
             );
-            $stmt->execute();
     
-            $postData = $stmt->fetchAll();
+            $postData = $result->fetchAllAssociative();
 
             if (is_array($postData) && count($postData) > 0) {
                 if( !isset($formData[ $submission['form_id'] ] )){

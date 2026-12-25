@@ -50,7 +50,34 @@ class TemplateProcessor
         ]));
        
         $this->configureTwig($this->twigEnv);
+        $this->sandboxTwig($this->twigEnv);
         $this->feedFactory = $feedFactory;
+    }
+
+    /**
+     * Restricts email/page Twig blocks to an allowlist.
+     *
+     * Without a sandbox, core filters like map/filter/reduce/sort accept PHP callable
+     * strings ({{ ['id']|map('system') }}) and constant() reads PHP internals, which
+     * gives remote code execution to anyone allowed to edit emails. Template variables
+     * are plain arrays, so no methods or properties need to be allowed.
+     */
+    protected function sandboxTwig(\Twig\Environment $twig)
+    {
+        $tags    = ['if', 'for', 'set', 'apply', 'spaceless', 'verbatim', 'with'];
+        $filters = [
+            'abs', 'capitalize', 'date', 'default', 'e', 'escape', 'first', 'format', 'join',
+            'json_decode', 'keys', 'last', 'length', 'lower', 'nl2br', 'number_format', 'raw',
+            'replace', 'round', 'rss', 'slice', 'split', 'striptags', 'title', 'trim', 'upper',
+            'url_encode',
+        ];
+        $functions = ['range', 'min', 'max', 'date', 'cycle'];
+        // Twig >= 3.28 deprecates implicitly allowed tests (strict in 4.0); list the harmless
+        // ones explicitly. "constant" stays out on purpose. Older Twig ignores the extra argument.
+        $tests = ['defined', 'empty', 'null', 'none', 'even', 'odd', 'iterable', 'divisible by', 'same as'];
+
+        $policy = new \Twig\Sandbox\SecurityPolicy($tags, $filters, [], [], $functions, $tests);
+        $twig->addExtension(new \Twig\Extension\SandboxExtension($policy, true));
     }
 
 
@@ -67,13 +94,13 @@ class TemplateProcessor
             TemplateProcessor::$matchTwigBlockRegex => $this->processTwigBlock($lead)
         ], $content);
         $this->logger->debug('TemplateProcessor: Template processed');
-        
+
         //BUGFIX Tracking Pixel
-        $trackingImg = '<img height="1" width="1" src="{tracking_pixel}" alt="" />';
+	$trackingImg = '<img height="1" width="1" src="{tracking_pixel}" alt="" />';
         if (false === strpos($content, 'tracking_pixel')) {
           $content = str_replace('</body>', $trackingImg.'</body>', $content);
-        }        
-        
+        }
+
         return $content;
     }
 
@@ -97,16 +124,21 @@ class TemplateProcessor
         return function ($matches) use ($templateVars) {
             $templateSource = $matches[1];
             $this->logger->debug('BLOCK SOURCE: ' . var_export($templateSource, true));
-            
+
             try {
                 $template = $this->twigEnv->createTemplate($templateSource);
                 $renderedTemplate = $template->render($templateVars);
 
+            } catch (\Twig\Sandbox\SecurityError $e) {
+                // Never leak the blocked construct into a sent email; drop the block and log it
+                $this->logger->error('TemplateProcessor: blocked by Twig sandbox: '.$e->getMessage());
+                $renderedTemplate = '';
             } catch (\Twig\Error\SyntaxError $e) {
                 // $template contains one or more syntax errors
                 $renderedTemplate = 'Twig Syntax Error! '.$e->getMessage();
+                $renderedTemplate .= '<pre>'.print_r( $templateSource, true ).'</pre>';
             }
-            
+                    
             $this->logger->debug('RENDERED BLOCK: ' . var_export($renderedTemplate, true));
             return $renderedTemplate;
         };
