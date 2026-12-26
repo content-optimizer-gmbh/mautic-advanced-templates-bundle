@@ -95,9 +95,9 @@ public function getCacheKey(string $name): string
     {
         $dynamicContent = $this->findTemplate($this->aliasForTemplateName($name));
         if ($dynamicContent == null) {
-            throw new Twig_Error_Loader('Template ' . $name . ' does not exist');
+            throw new \Twig\Error\LoaderError('Template ' . $name . ' does not exist');
         }
-        return new Twig_Source($dynamicContent->getContent(), $name);
+        return new Source($dynamicContent->getContent(), $name);
 
     }
 

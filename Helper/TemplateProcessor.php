@@ -64,14 +64,15 @@ class TemplateProcessor
      */
     protected function sandboxTwig(\Twig\Environment $twig)
     {
-        $tags    = ['if', 'for', 'set', 'apply', 'spaceless', 'verbatim', 'with'];
+        $tags    = ['if', 'for', 'set', 'apply', 'spaceless', 'verbatim', 'with', 'include'];
         $filters = [
             'abs', 'capitalize', 'date', 'default', 'e', 'escape', 'first', 'format', 'join',
             'json_decode', 'keys', 'last', 'length', 'lower', 'nl2br', 'number_format', 'raw',
             'replace', 'round', 'rss', 'slice', 'split', 'striptags', 'title', 'trim', 'upper',
             'url_encode',
         ];
-        $functions = ['range', 'min', 'max', 'date', 'cycle'];
+        // include() only knows the dynamic content of this Mautic, and that runs in the sandbox as well
+        $functions = ['range', 'min', 'max', 'date', 'cycle', 'include'];
         // Twig >= 3.28 deprecates implicitly allowed tests (strict in 4.0); list the harmless
         // ones explicitly. "constant" stays out on purpose. Older Twig ignores the extra argument.
         $tests = ['defined', 'empty', 'null', 'none', 'even', 'odd', 'iterable', 'divisible by', 'same as'];
@@ -134,9 +135,10 @@ class TemplateProcessor
                 $template = $this->twigEnv->createTemplate($templateSource);
                 $renderedTemplate = $template->render($templateVars);
 
-            } catch (\Twig\Sandbox\SecurityError $e) {
-                // Never leak the blocked construct into a sent email; drop the block and log it
-                $this->logger->error('TemplateProcessor: blocked by Twig sandbox: '.$e->getMessage());
+            } catch (\Twig\Sandbox\SecurityError|\Twig\Error\RuntimeError|\Twig\Error\LoaderError $e) {
+                // Drop the block and log it, neither the construct nor the error may show up in a mail.
+                // PHP function names in map, filter and sort arrive as a RuntimeError, an unknown dynamic content as a LoaderError.
+                $this->logger->error('TemplateProcessor: Twig block dropped: '.$e->getMessage());
                 $renderedTemplate = '';
             } catch (\Twig\Error\SyntaxError $e) {
                 // $template contains one or more syntax errors

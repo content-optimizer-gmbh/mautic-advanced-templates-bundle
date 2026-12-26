@@ -79,6 +79,12 @@ public function onVariables(TemplateVariablesEvent $event): void
 }
 ```
 
+### Sandbox
+
+Every Twig block runs inside of the Twig sandbox. `include('dc:…')` works since 1.1.1. Not allowed are `constant`, `source`, `dump`,
+`attribute`, PHP function names in filters, and methods or properties of objects. Such a block stays empty and the Mautic log says
+"Twig block dropped". The lists are in `sandboxTwig()` in `Helper/TemplateProcessor.php`.
+
 ### Web view and transports with batches
 
 Mautic stores one copy of a mail per batch for the web view, and transports that send many mails in one go take one body for
