@@ -22,7 +22,7 @@ class TemplateProcessor
     private $twigEnv;
     private $twigDynamicContentLoader;
 
-    private static $matchTwigBlockRegex = '/{%\s?TWIG_BLOCK\s?%}(.*?){%\s?END_TWIG_BLOCK\s?%}/ism';
+    public const TWIG_BLOCK = '/{%\s?TWIG_BLOCK\s?%}(.*?){%\s?END_TWIG_BLOCK\s?%}/ism';
 
     /** @var  array */
     private $lead;
@@ -64,7 +64,7 @@ class TemplateProcessor
     {
         $this->logger->debug('TemplateProcessor: Processing template');
         $content = preg_replace_callback_array([
-            TemplateProcessor::$matchTwigBlockRegex => $this->processTwigBlock($lead)
+            self::TWIG_BLOCK => $this->processTwigBlock($lead)
         ], $content);
         $this->logger->debug('TemplateProcessor: Template processed');
         
