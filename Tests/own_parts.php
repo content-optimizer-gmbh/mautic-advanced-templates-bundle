@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Two contacts, one batch: does everybody get and see only their own Twig blocks? Sends nothing.
+ * MAUTIC_CONFIG_PARAMETERS='{"db_name":"poc_…","mailer_dsn":"null://null"}' php Tests/own_parts.php <mautic root>
+ * Only for throwaway databases whose name starts with poc_, it writes contacts and mails.
+ */
+
+use Mautic\EmailBundle\Entity\Email;
+use Mautic\EmailBundle\Helper\MailHelper;
+use Mautic\EmailBundle\Model\EmailModel;
+use Mautic\EmailBundle\Tests\Helper\Transport\BatchTransport;
+use Symfony\Component\Mailer\Event\MessageEvent;
+
+$root = $argv[1] ?? exit("usage: php Tests/own_parts.php <mautic root>\n");
+$_SERVER['MAUTIC_TABLE_PREFIX'] = $_ENV['MAUTIC_TABLE_PREFIX'] = '';
+$web  = is_dir("$root/docroot") ? "$root/docroot" : $root;
+chdir($web);
+require "$root/vendor/autoload.php";
+class_exists('AppKernel') || require_once "$web/app/AppKernel.php";
+$kernel = new AppKernel('prod', false);
+$kernel->boot();
+$c  = $kernel->getContainer();
+$em = $c->get('doctrine.orm.entity_manager');
+$db = $em->getConnection();
+str_starts_with((string) $db->fetchOne('SELECT DATABASE()'), 'poc_') || exit("refusing: not a throwaway database\n");
+
+$failed = 0;
+$same   = static function (string $what, mixed $want, mixed $got) use (&$failed): void {
+    $want === $got || ++$failed;
+    printf("%s  %s%s\n", $want === $got ? 'OK  ' : 'FAIL', $what, $want === $got ? '' : "\n      want ".json_encode($want, JSON_UNESCAPED_UNICODE)."\n      got  ".json_encode($got, JSON_UNESCAPED_UNICODE));
+};
+$now = gmdate('Y-m-d H:i:s');
+foreach ([601 => 'Anna', 602 => 'Ben'] as $id => $name) {
+    $db->insert('leads', ['id' => $id, 'is_published' => 1, 'points' => 0, 'firstname' => $name, 'lastname' => "L$id", 'email' => "m$id@example.org", 'date_added' => $now, 'date_identified' => $now, 'social_cache' => serialize([])]);
+}
+$sent = new ArrayObject();
+$c->get('event_dispatcher')->addListener(MessageEvent::class, static function (MessageEvent $event) use ($sent): void { $event->isQueued() || $sent->append(clone $event->getMessage()); }, -1000);
+$model = $c->get(EmailModel::class);
+$rows  = static fn (): array => $db->fetchAllAssociativeIndexed('SELECT id AS k, l.* FROM leads l WHERE id IN (601, 602) ORDER BY id');
+$make  = static function (string $subject, string $html) use ($model): Email {
+    $email = (new Email())->setName('T')->setSubject($subject)->setCustomHtml("<html><head><title></title></head><body>$html</body></html>")->setEmailType('template');
+    $email->setIsPublished(true);
+    $model->saveEntity($email);
+
+    return $email;
+};
+$text = static fn (string $html): string => trim((string) preg_replace('/\s+/', ' ', strip_tags(str_replace('<', ' <', (string) preg_replace('#<title>.*?</title>#s', '', $html)))));
+/** The web view, the way Mautic's PublicController builds it */
+$view = static function (Email $email) use ($db): array {
+    $out = [];
+    foreach ($db->fetchAllAssociative('SELECT s.lead_id, s.tokens, k.body, k.subject FROM email_stats s JOIN email_copies k ON k.id = s.copy_id WHERE s.email_id = ? ORDER BY s.lead_id', [$email->getId()]) as $row) {
+        $tokens = unserialize($row['tokens']) ?: [];
+        $out[]  = [str_ireplace(array_keys($tokens), $tokens, $row['subject']), str_ireplace(array_keys($tokens), $tokens, $row['body'])];
+    }
+
+    return $out;
+};
+$send = static function (Email $email) use ($model, $rows, $sent): array {
+    $sent->exchangeArray([]);
+    $model->sendEmail($email, $rows(), ['ignoreDNC' => true]);
+    $all = $sent->getArrayCopy();
+    usort($all, static fn ($a, $b): int => $a->getTo()[0]->getAddress() <=> $b->getTo()[0]->getAddress());
+
+    return $all;
+};
+$block = static fn (string $s): string => "{% TWIG_BLOCK %}$s{% END_TWIG_BLOCK %}";
+
+echo "== One mail each\n";
+$email = $make($block('Post für {{ lead.firstname }}'), '<p>Fest</p>'.$block('<p>Hallo {{ lead.firstname }} {contactfield=lastname} <a href="https://example.org/{{ lead.firstname }}">Link</a></p>').'<p>{contactfield=lastname} '.$block('{% if lead.id > 601 %}B{% else %}A{% endif %}').'</p>');
+$mails = $send($email);
+$want  = ['Fest Hallo Anna L601 Link L601 A', 'Fest Hallo Ben L602 Link L602 B'];
+$same('mail', $want, array_map(static fn ($m): string => $text($m->getHtmlBody()), $mails));
+$same('subject', ['Post für Anna', 'Post für Ben'], array_map(static fn ($m): string => $m->getSubject(), $mails));
+$same('text part', [true, true], [str_contains($mails[0]->getTextBody(), 'Hallo Anna L601'), str_contains($mails[1]->getTextBody(), 'Hallo Ben L602')]);
+$same('links inside of a block are tracked', [1, 1], array_map(static fn ($m): int => preg_match_all('#href="[^"]*/r/#', $m->getHtmlBody()), $mails));
+$same('no marks, no tokens left', 0, preg_match('/jwtwig|\{twig_|TWIG_BLOCK/', implode('', array_map(static fn ($m): string => $m->getSubject().$m->getHtmlBody().$m->getTextBody(), $mails))));
+$same('web view', $want, array_map(static fn (array $v): string => $text($v[1]), $view($email)));
+$same('subject of the web view', ['Post für Anna', 'Post für Ben'], array_column($view($email), 0));
+$same('one stored copy for both', 1, (int) $db->fetchOne('SELECT COUNT(DISTINCT copy_id) FROM email_stats WHERE email_id = ?', [$email->getId()]));
+
+echo "== Blocks where no comment may stand\n";
+$email = $make('x', '<style>p { color: '.$block('{% if lead.id > 601 %}red{% else %}blue{% endif %}').' }</style><p title="'.$block('{{ lead.firstname }}').'">'.$block('{{ lead.firstname }}').'</p>');
+$mails = $send($email);
+$parts = static fn (string $html): string => preg_match('/color: (\w+) .*title="(\w+)">(\w+)</s', $html, $m) ? "$m[1] $m[2] $m[3]" : $html;
+$same('mail', ['blue Anna Anna', 'red Ben Ben'], array_map(static fn ($m): string => $parts($m->getHtmlBody()), $mails));
+$same('web view', ['blue Anna Anna', 'red Ben Ben'], array_map(static fn (array $v): string => $parts($v[1]), $view($email)));
+
+echo "== Without a Twig block nothing changes\n";
+$email = $make('Hallo {contactfield=firstname}', '<p>{contactfield=firstname}</p>');
+$same('mail', ['Anna', 'Ben'], array_map(static fn ($m): string => $text($m->getHtmlBody()), $send($email)));
+$same('no new token', 0, (int) $db->fetchOne("SELECT COUNT(*) FROM email_stats WHERE email_id = ? AND tokens LIKE '%twig_%'", [$email->getId()]));
+
+echo "== Preview\n";
+$event = new Mautic\EmailBundle\Event\EmailSendEvent(null, ['content' => '<p>'.$block('{{ lead.firstname }}').'</p>', 'subject' => 'x', 'lead' => $rows()[601]]);
+$c->get('event_dispatcher')->dispatch($event, Mautic\EmailBundle\EmailEvents::EMAIL_ON_DISPLAY);
+$same('finished block, no marks', '<p>Anna</p>', $event->getContent());
+
+echo "== A transport that takes one body for all\n";
+if (class_exists(BatchTransport::class)) {
+    $transport = new BatchTransport();
+    $helper    = $c->get('mautic.helper.mailer');
+    (function () use ($transport): void { $this->transport = $transport; $this->mailer = new Symfony\Component\Mailer\Mailer($transport); $this->tokenizationEnabled = true; })->call($helper);
+    $email = $make($block('Post für {{ lead.firstname }}'), '<p>'.$block('Hallo {{ lead.firstname }} {contactfield=lastname}').'</p>');
+    $model->sendEmail($email, $rows(), ['ignoreDNC' => true]);
+    $got = [];
+    foreach ($transport->getMetadatas()[0] ?? [] as $to => $data) {
+        $got[$to] = $data['tokens']['{twig_subject}'].' / '.$data['tokens']['{twig_block_0}'].' / '.trim($data['tokens']['{twig_text}']);
+    }
+    ksort($got);
+    $same('everybody has their own values', ['m601@example.org' => 'Post für Anna / Hallo Anna L601 / Hallo Anna L601', 'm602@example.org' => 'Post für Ben / Hallo Ben L602 / Hallo Ben L602'], $got);
+}
+
+echo $failed ? "$failed failed\n" : "all passed\n";
+exit($failed ? 1 : 0);

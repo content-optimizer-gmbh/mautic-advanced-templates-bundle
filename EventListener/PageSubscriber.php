@@ -16,6 +16,7 @@ use Mautic\PageBundle\PageEvents;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Mautic\LeadBundle\Tracker\ContactTracker;
 use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\TemplateProcessor;
+use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\TemplateVariables;
 use Monolog\Logger;
 use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\FormSubmission;
 use Mautic\LeadBundle\Model\LeadModel;
@@ -48,7 +49,7 @@ class PageSubscriber implements EventSubscriberInterface
      * @param TemplateProcessor $templateProcessor
      * @param Logger $logger
      */
-    public function __construct(TemplateProcessor $templateProcessor, Logger $logger, FormSubmission $formSubmissionHelper, ContactTracker $contactTracker, LeadModel $leadModel)
+    public function __construct(TemplateProcessor $templateProcessor, Logger $logger, FormSubmission $formSubmissionHelper, ContactTracker $contactTracker, LeadModel $leadModel, private TemplateVariables $templateVariables)
     {
         $this->templateProcessor = $templateProcessor;
         $this->logger = $logger;
@@ -116,6 +117,7 @@ class PageSubscriber implements EventSubscriberInterface
             'tags'       => $leadTags,
             'segments'   => $leadListIds
         );
+        $templateVars = $this->templateVariables->extend($templateVars, $content, $lead ? $lead->getId() : null, ['page', $event->getPage()->getId()]);
 
         $content = $this->templateProcessor->processTemplate($content, $templateVars);
 

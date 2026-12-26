@@ -10,7 +10,7 @@ Another example: you might want to include dynamic content to your email. Let's 
 
 ### Compatibility
 
-This branch (`v7`) is for Mautic 7 (tested with 7.2.2). `master` holds the Mautic 4 version.
+This branch (`v7`) is for Mautic 7 (tested with 7.2.3 and 7.3.0). `master` holds the Mautic 4 version.
 
 This plugin was tested with:
 
@@ -59,6 +59,34 @@ The table below explains which variables are exposed to the context. Also it con
 | lead        | Variable | Holds a Lead entity (contact). You should refer fields by alias name (see example). | `{{lead.firstname}}`, `{{lead.country}}` |
 | json_decode | Filter   | Converts string in JSON format into object. | `{% set cart = lead.cart | json_decode %}` In this sample we declare variable `cart` which will hold deserialized cart. |
 
+
+### Variables from other plugins
+
+Another plugin adds its own variables by listening to `TemplateVariablesEvent`, for mails, pages and dynamic content alike.
+Scalars and arrays only, the sandbox blocks objects. A name can be taken once.
+
+```php
+public static function getSubscribedEvents(): array
+{
+    return [TemplateVariablesEvent::class => 'onVariables'];
+}
+
+public function onVariables(TemplateVariablesEvent $event): void
+{
+    if ($event->uses('orders')) { // spares the query for all templates without it
+        $event->add('orders', $this->orders->of($event->contactId));
+    }
+}
+```
+
+### Web view and transports with batches
+
+Mautic stores one copy of a mail per batch for the web view, and transports that send many mails in one go take one body for
+all. Up to 1.0 everybody therefore saw the Twig blocks of one single contact there. Since 1.1.0 each finished block travels as a
+token of its contact. It is stored with the mail statistics of that contact, so large blocks need space in `email_stats`.
+Mails sent before the update keep their old web view.
+
+`Tests/own_parts.php` checks this against a throwaway Mautic.
 
 ### Example 1: Basic scenario
 

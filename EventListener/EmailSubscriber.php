@@ -4,7 +4,9 @@ namespace MauticPlugin\MauticAdvancedTemplatesBundle\EventListener;
 use Mautic\EmailBundle\EmailEvents;
 use Mautic\EmailBundle\Event as Events;
 use Mautic\EmailBundle\Helper\PlainTextHelper;
+use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\OwnParts;
 use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\TemplateProcessor;
+use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\TemplateVariables;
 use Monolog\Logger;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\FormSubmission;
@@ -17,6 +19,12 @@ use Doctrine\ORM\EntityManagerInterface;
  */
 class EmailSubscriber implements EventSubscriberInterface
 {
+    /** After placeholders, tracked links (-9999) and whatever other plugins do last */
+    private const LAST = -20000;
+
+    /** The subject of the current mail comes from a Twig block */
+    private bool $isOwnSubject = false;
+
     /**
      * @var TemplateProcessor $templateProcessor ;
      */
@@ -38,7 +46,7 @@ class EmailSubscriber implements EventSubscriberInterface
      * @param TemplateProcessor $templateProcessor
      * @param Logger $logger
      */
-    public function __construct(TemplateProcessor $templateProcessor, Logger $logger, FormSubmission $formSubmissionHelper, LeadModel $leadModel, EntityManagerInterface $entityManager)
+    public function __construct(TemplateProcessor $templateProcessor, Logger $logger, FormSubmission $formSubmissionHelper, LeadModel $leadModel, EntityManagerInterface $entityManager, private TemplateVariables $templateVariables, private OwnParts $ownParts)
     {
         $this->templateProcessor = $templateProcessor;
         $this->logger = $logger;
@@ -53,8 +61,8 @@ class EmailSubscriber implements EventSubscriberInterface
     public static function getSubscribedEvents()
     {
         return [
-            EmailEvents::EMAIL_ON_SEND => ['onEmailGenerate', 300],
-            EmailEvents::EMAIL_ON_DISPLAY => ['onEmailGenerate', 300],
+            EmailEvents::EMAIL_ON_SEND => [['onEmailGenerate', 300], ['onEmailGenerated', self::LAST]],
+            EmailEvents::EMAIL_ON_DISPLAY => [['onEmailGenerate', 300], ['onEmailDisplayed', self::LAST]],
         ];
     }
 
@@ -98,6 +106,21 @@ class EmailSubscriber implements EventSubscriberInterface
         }
 
         return $result;
+    }
+
+    public function onEmailGenerated(Events\EmailSendEvent $event): void
+    {
+        if (!$event->isDynamicContentParsing()) {
+            $this->ownParts->moveToTokens($event, $this->isOwnSubject);
+        }
+    }
+
+    public function onEmailDisplayed(Events\EmailSendEvent $event): void
+    {
+        $content = (string) $event->getContent();
+        if ($content !== $clean = $this->ownParts->removeMarks($content)) {
+            $event->setContent($clean);
+        }
     }
 
     /**
@@ -144,18 +167,20 @@ class EmailSubscriber implements EventSubscriberInterface
             'form' => $formData,
             'tags'       => $tags,
             'segments'   => $leadListIds
-        );        
+        );
+        $templateVars = $this->templateVariables->extend($templateVars, $subject.' '.$content, is_array($lead) ? ($lead['id'] ?? null) : null, $event->getSource());
        
+        $this->isOwnSubject = TemplateProcessor::hasTwigBlock((string) $subject);
         $subject = $this->templateProcessor->processTemplate($subject,  $templateVars);
         $event->setSubject($subject);
 
-        $content = $this->templateProcessor->processTemplate($content,  $templateVars);
+        $content = $this->templateProcessor->processTemplate($this->ownParts->mark($content),  $templateVars);
 
         $event->setContent($content, false);
 
         // Always generate Plaintext Version 
         $plainTextHelper = new PlainTextHelper();
-        $plainTextHelper->setHtml($content);
+        $plainTextHelper->setHtml($this->ownParts->removeMarks($content));
 	
         $event->setPlainText( $plainTextHelper->getText() );
     }

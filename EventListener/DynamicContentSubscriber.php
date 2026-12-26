@@ -6,6 +6,7 @@ use Mautic\DynamicContentBundle\DynamicContentEvents;
 use Mautic\CoreBundle\Event\TokenReplacementEvent;
 use Mautic\LeadBundle\Entity\Lead;
 use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\TemplateProcessor;
+use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\TemplateVariables;
 use MauticPlugin\MauticAdvancedTemplatesBundle\Helper\FormSubmission;
 use Monolog\Logger;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -43,7 +44,7 @@ class DynamicContentSubscriber implements EventSubscriberInterface
      * @param TemplateProcessor $templateProcessor
      * @param Logger $logger
      */
-    public function __construct(TemplateProcessor $templateProcessor, Logger $logger, FormSubmission $formSubmissionHelper, LeadModel $leadModel)
+    public function __construct(TemplateProcessor $templateProcessor, Logger $logger, FormSubmission $formSubmissionHelper, LeadModel $leadModel, private TemplateVariables $templateVariables)
     {
         $this->templateProcessor = $templateProcessor;
         $this->logger = $logger;
@@ -104,6 +105,7 @@ class DynamicContentSubscriber implements EventSubscriberInterface
             'tags'       => array_keys($lead->getTags()->toArray()),
             'segments'   => $leadListIds
         );
+        $templateVars = $this->templateVariables->extend($templateVars, $content, $lead->getId(), $event->getClickthrough()['source'] ?? []);
 
         $content = $this->templateProcessor->processTemplate($content, $templateVars);        
 
