@@ -97,6 +97,17 @@ foreach ($rows() as $id => $row) {
 $same('own link inside and outside of a block', ['Anna https://example.org/confirm/601 Link https://example.org/confirm/601', 'Ben https://example.org/confirm/602 Link https://example.org/confirm/602'], array_map(static fn ($m): string => $text($m->getHtmlBody()), $sent->getArrayCopy()));
 $same('no placeholder left', 0, preg_match('/doi_url/', implode('', array_map(static fn ($m): string => $m->getHtmlBody().$m->getTextBody(), $sent->getArrayCopy()))));
 
+echo "== The owner of the contact as sender\n";
+$db->executeStatement("UPDATE users SET signature = 'Gruss |FROM_NAME|', first_name = 'Olga', last_name = 'Owner' WHERE id = 1");
+$db->executeStatement('UPDATE leads SET owner_id = 1 WHERE id = 601');
+$email = $make('x', $block('<p>{{ lead.firstname }} {signature}</p>').'<p>{signature}</p>');
+$email->setUseOwnerAsMailer(true);
+$model->saveEntity($email);
+$byOwner = array_map(static fn ($m): string => $text($m->getHtmlBody()), $send($email));
+$same('signature of the owner inside and outside of a block', 'Anna Gruss Olga Owner Gruss Olga Owner', $byOwner[0]);
+$same('contact without an owner: the same inside and outside', 1, preg_match('/^Ben (.*?) ?\\1$/', $byOwner[1].('Ben' === $byOwner[1] ? ' ' : '')));
+$db->executeStatement('UPDATE leads SET owner_id = NULL WHERE id = 601');
+
 echo "== Without a Twig block nothing changes\n";
 $email = $make('Hallo {contactfield=firstname}', '<p>{contactfield=firstname}</p>');
 $same('mail', ['Anna', 'Ben'], array_map(static fn ($m): string => $text($m->getHtmlBody()), $send($email)));
