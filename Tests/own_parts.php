@@ -88,6 +88,15 @@ $parts = static fn (string $html): string => preg_match('/color: (\w+) .*title="
 $same('mail', ['blue Anna Anna', 'red Ben Ben'], array_map(static fn ($m): string => $parts($m->getHtmlBody()), $mails));
 $same('web view', ['blue Anna Anna', 'red Ben Ben'], array_map(static fn (array $v): string => $parts($v[1]), $view($email)));
 
+echo "== Tokens the sender passes along, like a confirmation link\n";
+$email = $make('x', $block('<p>{{ lead.firstname }} {doi_url} <a href="{doi_url}">Link</a></p>').'<p>{doi_url}</p>');
+$sent->exchangeArray([]);
+foreach ($rows() as $id => $row) {
+    $model->sendEmail($email, $row, ['ignoreDNC' => true, 'tokens' => ['{doi_url}' => "https://example.org/confirm/$id"]]);
+}
+$same('own link inside and outside of a block', ['Anna https://example.org/confirm/601 Link https://example.org/confirm/601', 'Ben https://example.org/confirm/602 Link https://example.org/confirm/602'], array_map(static fn ($m): string => $text($m->getHtmlBody()), $sent->getArrayCopy()));
+$same('no placeholder left', 0, preg_match('/doi_url/', implode('', array_map(static fn ($m): string => $m->getHtmlBody().$m->getTextBody(), $sent->getArrayCopy()))));
+
 echo "== Without a Twig block nothing changes\n";
 $email = $make('Hallo {contactfield=firstname}', '<p>{contactfield=firstname}</p>');
 $same('mail', ['Anna', 'Ben'], array_map(static fn ($m): string => $text($m->getHtmlBody()), $send($email)));
