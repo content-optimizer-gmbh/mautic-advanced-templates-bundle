@@ -50,7 +50,8 @@ class DynamicContentSubscriber implements EventSubscriberInterface
     static public function getSubscribedEvents()
     {
         return array(
-            DynamicContentEvents::TOKEN_REPLACEMENT    => array('onTokenReplacement', 0)
+            // Before Mautic puts contact values into the content, they must never be compiled as Twig
+            DynamicContentEvents::TOKEN_REPLACEMENT    => array('onTokenReplacement', 300)
         );
     }
    

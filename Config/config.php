@@ -3,7 +3,7 @@
 return [
     'name'        => 'Advanced Templates',
     'description' => 'Plugin extends default email template capabilities with TWIG block so you can use advanced scripting techniques like conditions, loops etc',
-    'version'     => '1.0.1',
+    'version'     => '1.0.2',
     'author'      => 'Dmitry Berezovsky',
     'services' => [
         'events' => [

@@ -48,6 +48,13 @@ You can also avoid lots of copy-and-paste with `include()` function available in
 
 Note: The context will be shared with included template so each variable available outside will be available in the included snippet.   
 
+### Sandbox
+
+Since 1.0.2 every Twig block runs inside of the Twig sandbox. The usual tags, filters and functions work, `include('dc:…')` as well.
+Not allowed are `constant`, `source`, `dump`, `attribute`, `template_from_string`, PHP function names in `map`, `filter`, `sort` and
+`reduce`, and methods or properties of objects. Such a block stays empty and the Mautic log says "Twig block dropped". The lists are in
+`sandboxTwig()` in `Helper/TemplateProcessor.php`.
+
 ### Context
 
 The table below explains which variables are exposed to the context. Also it contains the list of extra functions and filters available. Please note that all standard library of tags\filter\functions as per official TWIG documents is available as well.
